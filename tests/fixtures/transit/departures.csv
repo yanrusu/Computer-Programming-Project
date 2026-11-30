@@ -1,0 +1,10 @@
+route_id,day_type,time
+300_0,weekday,09:00
+300_0,weekday,09:15
+300_0,weekday,09:30
+300_0,weekday,09:45
+300_0,holiday,10:00
+75_0,weekday,09:15
+75_0,weekday,09:30
+75_0,weekday,09:45
+75_0,weekday,10:00

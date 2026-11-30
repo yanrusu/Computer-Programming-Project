@@ -107,6 +107,8 @@ struct Segment {
     int arriveMin = 0;              // 這一小段幾點到
     int fare = 0;                   // 這一小段的車資
     std::vector<std::pair<double, double>> path;   // 地圖上要畫的座標，每個是（緯度, 經度）
+    std::string fromName;           // 給人看的起點名稱：上車站、景點或 YouBike 站
+    std::string toName;             // 給人看的終點名稱：下車站、景點或 YouBike 站
 };
 
 // ---------------------------------------------------------------

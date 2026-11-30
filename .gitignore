@@ -21,3 +21,6 @@ data/cache/
 .idea/
 .DS_Store
 Thumbs.db
+
+# 測試時 TransitRouter 寫出的步行邊快取
+tests/fixtures/cache/

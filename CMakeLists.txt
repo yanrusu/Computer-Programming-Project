@@ -86,6 +86,12 @@ add_executable(test_greedy tests/test_greedy.cpp)
 target_link_libraries(test_greedy PRIVATE core)
 add_test(NAME greedy COMMAND test_greedy)
 
+# TransitRouter：讀 tests/fixtures/transit 的小路網
+add_executable(test_transit tests/test_transit.cpp)
+target_link_libraries(test_transit PRIVATE core)
+target_compile_definitions(test_transit PRIVATE FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures")
+add_test(NAME transit COMMAND test_transit)
+
 # ---------------------------------------------------------------
 # Qt 版和抓資料工具（需要 Qt）
 # ---------------------------------------------------------------

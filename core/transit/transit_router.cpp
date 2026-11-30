@@ -9,7 +9,7 @@ using namespace std;
 // - 站牌點 → 路線點：上車，要等車，等多久看時刻表。
 // - 路線點 → 下一站的路線點：坐車，時間固定。
 // - 路線點 → 站牌點：下車。
-// - 站牌和站牌、地點和站牌之間：走路，時間問 StreetRouter。
+// - 站牌、YouBike 站、地點之間：走路或騎 YouBike，距離用 StreetRouter 量。
 //
 // 找路用改過的 Dijkstra：
 // - 課本的 dist[x] 存「最短距離」，這裡存「最早幾點到 x」。
@@ -33,7 +33,12 @@ bool TransitRouter::build(const DataStore& data, const StreetRouter& street,
     // 2. 每個站牌一個點，每條路線在每個站牌一個路線點。
     // 3. 加上車邊、坐車邊、下車邊、走路邊。上車邊要存平日、假日兩套發車時刻。
     // 4. 只有班距、沒有時刻表的公車：從首班車開始，每隔一個班距加一班，加到末班車。
-    // 5. 每個地點（景點、起點、終點）也要連到附近的站牌，走路時間問 street.walkMinutes。
+    // 5. 走路邊、YouBike 邊（教學 06 第 5、8 節）：
+    //    - data/cache/ 裡有上次存的檔，就直接讀進來建邊，跳過下面。
+    //    - 沒有的話：每個站牌、YouBike 站、地點先用 street.nearestNode 找最近的路口。
+    //      每個點跑一次 street.reachable(路口, 800)，碰到的路口上有別的點，就建一條走路邊，
+    //      分鐘 = ceil(公尺 / 75)。YouBike 站用 3000 公尺，分鐘 = ceil(公尺 / 250) + 借車還車。
+    //    - 建完把這些邊存進 data/cache/，下次開程式直接讀。
     return false;
 }
 

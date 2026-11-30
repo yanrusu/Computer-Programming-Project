@@ -2,7 +2,7 @@
 // TransitRouter：真的交通。
 // 用公車時刻表算出「幾點從 A 出發，最早幾點到 B、怎麼搭」。
 // 只有走路、YouBike、公車，沒有捷運和台鐵；路線一律選最早到的。
-// 走路和騎車的時間問 StreetRouter，車資問 CostCalculator，自己不讀票價。
+// 走路和騎車的距離用 StreetRouter 量，車資問 CostCalculator，自己不讀票價。
 //
 // 誰會用它：做好之後取代 FakeTravel，D1 和 TripSession 透過 TravelOracle 問它。
 

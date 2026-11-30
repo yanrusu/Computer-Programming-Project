@@ -61,6 +61,12 @@ add_executable(test_smoke tests/test_smoke.cpp)
 target_link_libraries(test_smoke PRIVATE core)
 add_test(NAME smoke COMMAND test_smoke)
 
+add_executable(test_street tests/test_street.cpp)
+target_link_libraries(test_street PRIVATE core)
+# 測試資料的資料夾。測試程式裡寫 FIXTURE_DIR 就拿得到這個路徑
+target_compile_definitions(test_street PRIVATE FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures")
+add_test(NAME street COMMAND test_street)
+
 # ---------------------------------------------------------------
 # Qt 版和抓資料工具（需要 Qt）
 # ---------------------------------------------------------------

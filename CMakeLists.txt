@@ -67,6 +67,25 @@ target_link_libraries(test_street PRIVATE core)
 target_compile_definitions(test_street PRIVATE FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures")
 add_test(NAME street COMMAND test_street)
 
+add_executable(test_fake_travel tests/test_fake_travel.cpp)
+target_link_libraries(test_fake_travel PRIVATE core)
+add_test(NAME fake_travel COMMAND test_fake_travel)
+
+# D1 check、D2 mealSlots
+add_executable(test_timeline tests/test_timeline.cpp)
+target_link_libraries(test_timeline PRIVATE core)
+add_test(NAME timeline COMMAND test_timeline)
+
+# D4 mustGoCheck
+add_executable(test_conflict tests/test_conflict.cpp)
+target_link_libraries(test_conflict PRIVATE core)
+add_test(NAME conflict COMMAND test_conflict)
+
+# D3 greedy、ils
+add_executable(test_greedy tests/test_greedy.cpp)
+target_link_libraries(test_greedy PRIVATE core)
+add_test(NAME greedy COMMAND test_greedy)
+
 # ---------------------------------------------------------------
 # Qt 版和抓資料工具（需要 Qt）
 # ---------------------------------------------------------------

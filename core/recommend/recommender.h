@@ -13,9 +13,14 @@ public:
     // 建立的時候把 DataStore 交給它，recommend 才看得到所有景點
     Recommender(const DataStore& data);
 
+    // 有 virtual 函式的類別，解構子也要是 virtual（教學 04 第 5 節）
+    virtual ~Recommender() {}
+
     // 一個景點幾分，0～10 分，越高越推薦。
-    // 看使用者的興趣跟景點的類別合不合，再加上組員的評分
-    double score(const Place& p, const TripRequest& req, const Settings& s) const;
+    // 看使用者的興趣跟景點的類別合不合，再加上組員的評分。
+    // 加 virtual 是為了測試：Planner 的貪婪、ILS 測試會繼承 Recommender，換成固定的分數
+    // （tests/test_greedy.cpp）。寫法不受影響，照常在 recommender.cpp 實作就好。
+    virtual double score(const Place& p, const TripRequest& req, const Settings& s) const;
 
     // 這個景點這一天去不去得了。
     // 公休、或開放時間跟使用者的出發～結束時間重疊太少（不夠待一次），就是 false

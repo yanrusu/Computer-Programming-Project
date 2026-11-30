@@ -55,4 +55,27 @@ private:
     const DataStore& data_;         // 查景點資料
     TravelOracle& travel_;          // 問車程
     const Recommender& rec_;        // 問景點幾分
+
+    // ----- 下面這些只有 planner.cpp 自己用 -----
+
+    // 一個景點值幾分：推薦分數減掉每站扣分（s.perStopPenalty，預設 0）
+    double spotValue(int placeId, const TripRequest& req, const Settings& s) const;
+
+    // D4 窮舉時，目前找到「最早結束」的那個順序
+    std::vector<ItineraryStop> bestOrder_;   // 那個順序（算好時間的）
+    int bestEnd_ = 0;                        // 它幾點結束
+    int bestCost_ = 0;                       // 它要花多少錢
+
+    // D4：先不管結束時間和預算，找出最早結束的順序。
+    // 回傳：找得到任何一種排得下的順序就是 true，答案放在 bestOrder_、bestEnd_、bestCost_
+    bool findEarliest(const TripRequest& req, const Settings& s);
+
+    // D4 的遞迴：order 是已經排好的前幾站，每一層決定「下一站放誰」。
+    // keptStops 要照順序放（nextKept 是下一個要放第幾個）；
+    // freeStops 可以放任何位置（used[i] 記第 i 個用過了沒，usedCount 是用了幾個）
+    void tryOrders(std::vector<ItineraryStop>& order, int nextKept, int usedCount,
+                   std::vector<bool>& used,
+                   const std::vector<ItineraryStop>& keptStops,
+                   const std::vector<ItineraryStop>& freeStops,
+                   const TripRequest& looseReq, const Settings& looseS);
 };

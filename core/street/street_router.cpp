@@ -105,7 +105,7 @@ vector<int> StreetRouter::dijkstra(int fromNode, int maxMeters, int stopNode,
 
     // priority_queue 預設是「大的先出來」，第三個參數寫 greater 就變成「小的先出來」。
     // 放進去的是（目前的距離, 路口），pair 會先比 first，所以距離小的先出來。
-    priority_queue<pair<int, int>, vector<pair<int, int>>, greater<pair<int, int>>> pq;
+    priority_queue<pair<int, int>, vector<pair<int, int>>, greater<pair<int, int>>> pq;   // 小的先出來的優先佇列
 
     dist[fromNode] = 0;                              // 起點走到自己是 0 公尺
     pq.push(make_pair(0, fromNode));                 // 從起點開始

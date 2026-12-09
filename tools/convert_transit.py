@@ -42,7 +42,7 @@ ROOT = Path(__file__).resolve().parent.parent    # repo 最外層
 BUS_METERS_PER_MIN = 250        # 沒有每站時刻時，用距離估車程：每分鐘 250 公尺（時速 15 公里）
 EST_FIRST = 6 * 60              # 沒有班表的路線：首班車 06:00（估計的）
 EST_LAST = 22 * 60              # 末班車 22:00（估計的）
-EST_HEADWAY = 20                # 每 20 分鐘一班（估計的）
+EST_HEADWAY = 30                # 每 30 分鐘一班（估計的；2026-12-09 從 20 改成 30）
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")   # 平日
 WEEKEND = ("Saturday", "Sunday")                                      # 假日
 

@@ -47,7 +47,7 @@ static bool readCsv(const string& path, vector<vector<string>>& rows) {
     string line;                                     // 每次讀到的一行
     getline(file, line);                             // 第一行是欄位名稱，讀掉不要
     while (getline(file, line)) {                    // 一行一行讀
-        if (!line.empty() && line.back() == '\r') {  // Windows 存的檔案，行尾會多一個 '\r'
+        if (!line.empty() && line.back() == '\r') {  // 有些程式（例如試算表匯出）存的 CSV，行尾會多一個 '\r'
             line.pop_back();                         // 去掉
         }
         if (line.empty()) {                          // 空行
@@ -289,15 +289,20 @@ bool TransitRouter::buildStreetEdges(const string& cacheFile) {
     pointStreetNode_.assign(pointCount, -1);         // 每個點最近的路口
     map<int, vector<int>> pointsAt;                  // 路口 → 在這個路口上的點
     for (int p = 0; p < pointCount; p++) {           // 每個點
-        int node = street_->nearestNode(pointLat(p), pointLon(p));   // 找最近的路口
-        if (node == -1) {                            // 一個路口都沒有：街道資料還沒讀
-            return false;                            // 沒辦法建步行邊
-        }
+        int node = street_->nearestNode(pointLat(p), pointLon(p));   // 找最近的路口（太遠的是 -1）
         pointStreetNode_[p] = node;                  // 記下來
-        pointsAt[node].push_back(p);                 // 這個路口上多了這個點
+        if (node != -1) {                            // 在街道資料的範圍內
+            pointsAt[node].push_back(p);             // 這個路口上多了這個點
+        }
+    }
+    if (pointsAt.empty()) {                          // 一個點都吸附不到：街道資料還沒讀
+        return false;                                // 沒辦法建步行邊
     }
 
     for (int p = 0; p < pointCount; p++) {           // 每個點跑一次有上限的 Dijkstra
+        if (pointStreetNode_[p] == -1) {             // 在範圍外的點，沒有步行邊
+            continue;                                // 跳過
+        }
         vector<pair<int, int>> near = street_->reachable(pointStreetNode_[p], WALK_MAX_METERS);   // 800 公尺內的路口
         for (int i = 0; i < (int)near.size(); i++) { // 每個走得到的路口
             map<int, vector<int>>::iterator it = pointsAt.find(near[i].first);   // 這個路口上有沒有點
@@ -323,6 +328,9 @@ bool TransitRouter::buildStreetEdges(const string& cacheFile) {
 
     int firstBike = placeCount_ + stopCount_;        // 第一個 YouBike 站的點編號
     for (int p = firstBike; p < pointCount; p++) {   // 每個 YouBike 站
+        if (pointStreetNode_[p] == -1) {             // 在範圍外的站，沒有騎車邊
+            continue;                                // 跳過
+        }
         vector<pair<int, int>> near = street_->reachable(pointStreetNode_[p], BIKE_MAX_METERS);   // 3 公里內的路口
         for (int i = 0; i < (int)near.size(); i++) { // 每個騎得到的路口
             map<int, vector<int>>::iterator it = pointsAt.find(near[i].first);   // 這個路口上有沒有點
@@ -566,15 +574,25 @@ Leg TransitRouter::travelDetail(int fromPlace, int toPlace, int departMin) {
             seg.arriveMin = arrive[last];            // 走到的時間
             seg.toName = pointName(last);            // 走到哪裡
             seg.toStop = (last >= placeCount_ && last < placeCount_ + stopCount_) ? last - placeCount_ : -1;   // 是站牌的話記下來
-        } else if (e.type == Edge::Bike) {           // ■ 騎 YouBike：一條邊就是一段
+        } else if (e.type == Edge::Bike) {           // ■ 騎 YouBike：連續的騎車邊合成一段
+            // 一條騎車邊最遠 3 公里，比較遠的會接好幾條（中途還車再借）。
+            // 給人看時合成一段，時間照算（每條都含借還車時間，所以會稍微估長一點）
             seg.mode = "bike";                       // 騎車
             seg.lineName = "YouBike";                // 給人看的名稱
             seg.departMin = arrive[u];               // 幾點借車
-            seg.arriveMin = arrive[e.to];            // 幾點還車
             seg.fromName = pointName(u);             // 從哪個 YouBike 站
-            seg.toName = pointName(e.to);            // 到哪個 YouBike 站
-            seg.path = walkPath(u, e.to);            // 沿街道的線
-            i++;                                     // 下一步
+            int last = u;                            // 騎到的最後一個站
+            while (i < n && adj_[stepFrom[i]][stepEdge[i]].type == Edge::Bike) {   // 下一步也是騎車
+                int to = adj_[stepFrom[i]][stepEdge[i]].to;   // 騎到哪
+                vector<pair<double, double>> part = walkPath(stepFrom[i], to);   // 這一步沿街道的線
+                for (int k = 0; k < (int)part.size(); k++) {   // 接到後面
+                    seg.path.push_back(part[k]);
+                }
+                last = to;                           // 現在騎到這裡
+                i++;                                 // 下一步
+            }
+            seg.arriveMin = arrive[last];            // 幾點還車
+            seg.toName = pointName(last);            // 到哪個 YouBike 站
         } else if (e.type == Edge::Board) {          // ■ 搭公車：上車 → 坐車好幾站 → 下車
             int r = e.route;                         // 哪條路線
             int k1 = e.seq;                          // 第幾站上車
@@ -652,7 +670,7 @@ string TransitRouter::pointName(int p) const {
 vector<pair<double, double>> TransitRouter::walkPath(int from, int to) const {
     vector<pair<double, double>> points;             // 要回傳的線
     points.push_back(make_pair(pointLat(from), pointLon(from)));   // 起點本身
-    vector<pair<double, double>> street = street_->path(pointStreetNode_[from], pointStreetNode_[to]);   // 中間沿街道
+    vector<pair<double, double>> street = street_->path(pointStreetNode_[from], pointStreetNode_[to]);   // 中間沿街道（範圍外是空的，就畫直線）
     for (int k = 0; k < (int)street.size(); k++) {   // 接上去
         points.push_back(street[k]);
     }

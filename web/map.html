@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>台中大眾運輸行程規劃</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Leaflet：畫地圖的函式庫，從網路上載，所以打開要有網路 -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<!-- 程式（WebExporter）寫出來的資料。用 .js 是因為 file:// 讀不到 .json -->
+<script src="places.js"></script>
+<script src="trip_data.js"></script>
+<script src="routes.js"></script>
+<style>
+  body { margin: 0; font-family: "PingFang TC", "Microsoft JhengHei", sans-serif; display: flex; height: 100vh; }
+  #side { width: min(420px, 45vw); overflow-y: auto; padding: 16px; box-sizing: border-box; border-right: 1px solid #ddd; }
+  #map { flex: 1; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  .warn { background: #fff4e5; border-left: 4px solid #f0a020; padding: 6px 10px; margin: 4px 0; font-size: 13px; }
+  .stop { padding: 8px 10px; margin: 6px 0; border-radius: 6px; background: #f4f6f8; cursor: pointer; }
+  .stop:hover { background: #e8eef5; }
+  .stop .time { color: #555; font-size: 13px; }
+  .stop .name { font-weight: bold; }
+  .num { display: inline-block; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%;
+         background: #1f5fa8; color: white; font-size: 12px; margin-right: 6px; }
+  .meal .num { background: #d9822b; }
+  .leg { margin: 0 0 0 20px; padding-left: 12px; border-left: 3px dotted #aaa; font-size: 13px; color: #333; }
+  .seg { margin: 3px 0; }
+  .walk { color: #666; } .bus { color: #1f5fa8; } .bike { color: #2a9d4a; }
+  table { border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+  td { padding: 3px 10px 3px 0; }
+  .empty { color: #666; }
+  .legend span { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin: 0 4px 0 8px; }
+</style>
+</head>
+<body>
+<div id="side"></div>
+<div id="map"></div>
+<script>
+// 7 類興趣的名稱和顏色，順序跟 types.h 一樣
+const CATS = ["藝文展覽與建築美學", "在地美食與夜市小吃", "文創聚落與手作體驗", "山林自然與海景夕陽",
+              "百貨購物與商圈逛街", "單車騎行與動態體驗", "慢活放空與溫泉療癒"];
+const COLORS = ["#7b4fbf", "#e4572e", "#c08a00", "#2a9d4a", "#d63384", "#1d8fb0", "#6b7f2a"];
+const MODE = { walk: "步行", bus: "公車", bike: "YouBike" };
+
+const places = (typeof PLACES !== "undefined") ? PLACES : [];
+const trip = (typeof TRIP !== "undefined") ? TRIP : { stops: [], legs: [], warnings: [] };
+const routes = (typeof ROUTES !== "undefined") ? ROUTES : [];
+
+// ---------- 地圖 ----------
+const map = L.map("map", { preferCanvas: true }).setView([24.15, 120.67], 12);   // 台中市區
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19, attribution: "&copy; OpenStreetMap"
+}).addTo(map);
+
+// 景點一層：依第一個類別上色；起點用的地點（車站）是黑色
+const spotLayer = L.layerGroup();
+for (const p of places) {
+  const color = p.spot ? COLORS[p.cats.length ? p.cats[0] : 0] : "#222";
+  const cats = p.cats.map(k => CATS[k]).join("、");
+  const hours = ["日", "一", "二", "三", "四", "五", "六"].map((d, i) => "週" + d + " " + (p.hours[i] || "公休")).join("<br>");
+  const info = p.spot
+    ? `<b>${p.name}</b><br>${cats}<br>評分 ${p.rating}、建議停留 ${p.stay} 分、門票 ${p.ticket} 元<br>${hours}`
+    : `<b>${p.name}</b><br>起點、終點用`;
+  L.circleMarker(p.pos, { radius: p.spot ? 6 : 7, color: color, fillColor: color, fillOpacity: 0.8, weight: 1 })
+    .bindPopup(info).addTo(spotLayer);
+}
+spotLayer.addTo(map);
+
+// 公車路線一層（很多條，預設關掉，右上角可以打開）
+const routeLayer = L.layerGroup();
+for (const r of routes) {
+  L.polyline(r.path, { color: "#1f5fa8", weight: 1, opacity: 0.35 }).bindTooltip(r.name).addTo(routeLayer);
+}
+
+// 行程一層：每段交通的線（走路灰色虛線、公車藍色、YouBike 綠色）＋每站的編號
+const tripLayer = L.layerGroup();
+const lineStyle = {
+  walk: { color: "#666", weight: 4, dashArray: "4 6" },
+  bus: { color: "#1f5fa8", weight: 5 },
+  bike: { color: "#2a9d4a", weight: 5 }
+};
+for (const leg of trip.legs) {
+  for (const seg of leg.segments) {
+    if (seg.path.length >= 2) {
+      L.polyline(seg.path, lineStyle[seg.mode] || lineStyle.walk)
+        .bindTooltip(`${MODE[seg.mode] || seg.mode} ${seg.line} ${seg.depart}–${seg.arrive}`).addTo(tripLayer);
+    }
+  }
+}
+const stopMarkers = [];
+let n = 0;
+trip.stops.forEach((s, i) => {
+  if (s.kind === "meal") { stopMarkers.push(null); return; }   // 吃飯在上一站附近，不另外標
+  const label = s.kind === "start" ? "起" : s.kind === "end" ? "終" : String(++n);
+  const icon = L.divIcon({
+    className: "", iconSize: [26, 26],
+    html: `<div style="width:26px;height:26px;line-height:26px;border-radius:50%;background:#1f5fa8;color:#fff;
+           text-align:center;font-size:13px;border:2px solid #fff;box-shadow:0 0 3px #000">${label}</div>`
+  });
+  const m = L.marker(s.pos, { icon: icon }).bindPopup(`<b>${s.name}</b><br>${s.arrive}${s.depart !== s.arrive ? "～" + s.depart : ""}`);
+  m.addTo(tripLayer);
+  stopMarkers.push(m);
+});
+tripLayer.addTo(map);
+
+L.control.layers(null, { "景點": spotLayer, "行程": tripLayer, "公車路線": routeLayer }, { collapsed: false }).addTo(map);
+
+// 有行程就把地圖移到行程的範圍
+const tripPoints = trip.stops.filter(s => s.kind !== "meal").map(s => s.pos);
+if (tripPoints.length >= 2) map.fitBounds(tripPoints, { padding: [40, 40] });
+
+// ---------- 左邊的行程表 ----------
+const side = document.getElementById("side");
+let html = "<h1>台中大眾運輸行程規劃</h1>";
+for (const w of trip.warnings) html += `<div class="warn">${w}</div>`;
+
+if (trip.stops.length === 0) {
+  html += `<p class="empty">還沒有排行程。地圖上是所有景點（顏色是類別），右上角可以打開公車路線。</p>`;
+} else {
+  n = 0;
+  trip.stops.forEach((s, i) => {
+    const label = s.kind === "start" ? "起" : s.kind === "end" ? "終" : s.kind === "meal" ? "食" : String(++n);
+    let time = s.kind === "start" ? `${s.depart} 出發` : s.kind === "end" ? `${s.arrive} 到達` : `${s.start}～${s.depart}`;
+    if (s.kind === "spot" && s.start !== s.arrive) time += `（${s.arrive} 到，等開門）`;
+    if (s.kind === "meal" && s.start !== s.arrive) time += `（等到用餐時段）`;
+    const name = s.kind === "meal" ? `${s.name}（在上一站附近吃）` : s.name;
+    html += `<div class="stop ${s.kind}" data-i="${i}"><span class="num">${label}</span>
+             <span class="name">${name}</span><div class="time">${time}</div></div>`;
+    const leg = trip.legs[i];                       // 這一站到下一站的交通
+    if (leg && leg.segments.length > 0) {
+      html += `<div class="leg">`;
+      for (const seg of leg.segments) {
+        const mins = timeDiff(seg.depart, seg.arrive);
+        const what = seg.mode === "bus" ? `公車 ${seg.line}：${seg.from} 上車 → ${seg.to} 下車`
+                   : seg.mode === "bike" ? `YouBike：${seg.from} → ${seg.to}`
+                   : `步行到 ${seg.to}`;
+        html += `<div class="seg ${seg.mode}">${seg.depart}～${seg.arrive}（${mins} 分）${what}</div>`;
+      }
+      html += `</div>`;
+    }
+  });
+  const total = trip.fareTotal + trip.ticketTotal + trip.mealTotal;
+  html += `<table><tr><td>車資</td><td>${trip.fareTotal} 元</td></tr>
+           <tr><td>門票</td><td>${trip.ticketTotal} 元</td></tr>
+           <tr><td>餐費（估計）</td><td>${trip.mealTotal} 元</td></tr>
+           <tr><td><b>合計</b></td><td><b>${total} 元</b></td></tr></table>`;
+}
+html += `<p class="legend">類別顏色：` + CATS.map((c, k) => `<span style="background:${COLORS[k]}"></span>${c}`).join(" ") + `</p>`;
+side.innerHTML = html;
+
+// 點左邊的站，地圖移過去並打開說明
+document.querySelectorAll(".stop").forEach(el => {
+  el.addEventListener("click", () => {
+    const i = Number(el.dataset.i);
+    let k = i;
+    while (k >= 0 && !stopMarkers[k]) k--;          // 吃飯站：用上一站的標記
+    if (k >= 0) { map.setView(stopMarkers[k].getLatLng(), 15); stopMarkers[k].openPopup(); }
+  });
+});
+
+// "09:05"、"09:30" → 25（分鐘）
+function timeDiff(a, b) {
+  const t = x => Number(x.slice(0, 2)) * 60 + Number(x.slice(3));
+  let d = t(b) - t(a);
+  if (d < 0) d += 24 * 60;
+  return d;
+}
+</script>
+</body>
+</html>

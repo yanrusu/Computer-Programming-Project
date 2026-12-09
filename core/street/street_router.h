@@ -17,7 +17,7 @@ public:
     bool load(const std::string& csvDir);
 
     // 離這個座標最近的路口編號。建圖時每個站牌、景點各找一次。
-    // 回傳：路口編號；沒有任何路口時回傳 -1
+    // 回傳：路口編號；沒有任何路口，或最近的路口也超過 500 公尺（在街道資料的範圍外）時回傳 -1
     int nearestNode(double lat, double lon) const;
 
     // 從 fromNode 出發沿街道走，maxMeters 公尺內走得到哪些路口。

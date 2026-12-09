@@ -10,10 +10,13 @@
 
 class DataStore {
 public:
-    // 讀所有 CSV。
+    // 讀所有 CSV：places.csv（景點）和 origins.csv（起點用的地點，接在景點後面）。
     // 輸入：CSV 放在哪個資料夾，例如 "data/csv"
-    // 回傳：全部讀成功是 true；有檔案打不開、或某一行格式不對，就是 false
+    // 回傳：全部讀成功是 true；有檔案打不開、或某一行格式不對，就是 false（原因看 error()）
     bool loadAll(const std::string& csvDir);
+
+    // loadAll 失敗的原因，有檔名和行號，例如「places.csv 第 37 行：lat 不是數字」
+    const std::string& error() const;
 
     // 拿到所有地點。地點的編號就是它在這個 vector 裡的位置
     const std::vector<Place>& places() const;
@@ -32,4 +35,8 @@ public:
 
 private:
     std::vector<Place> places_;     // 所有地點
+    std::string error_;             // loadAll 失敗的原因
+
+    // 讀一個檔案：places.csv（isSpot 是 true）或 origins.csv（isSpot 是 false）
+    bool loadPlaces(const std::string& file, bool isSpot);
 };

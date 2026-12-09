@@ -13,7 +13,7 @@ ctest --test-dir build
 ```
 
 - 第一行只有第一次、或改了 `CMakeLists.txt` 之後才需要。
-- console 版的執行檔是 `build/ttp`（Windows 是 `build\Debug\ttp.exe`）。
+- console 版的執行檔是 `build/ttp`。
 - 想看哪一行測試沒過，直接跑那個測試檔，例如 `./build/test_smoke`。
 - 編譯出怪問題時，把 `build/` 整個刪掉重來。
 - Qt 版預設不編，要編加 `-DBUILD_QT=ON`。

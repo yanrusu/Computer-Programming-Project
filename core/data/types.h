@@ -8,7 +8,8 @@
 //   編號：int，就是在 vector 裡的位置。CSV 的原始編號讀檔時就換掉。
 //   錢：int，單位是元。
 //   興趣類別：固定 7 格，順序是
-//     0 歷史古蹟、1 藝文展覽、2 自然公園、3 美食小吃、4 文創街區、5 購物商圈、6 宗教廟宇
+//     0 藝文展覽與建築美學、1 在地美食與夜市小吃、2 文創聚落與手作體驗、3 山林自然與海景夕陽、
+//     4 百貨購物與商圈逛街、5 單車騎行與動態體驗、6 慢活放空與溫泉療癒
 //
 // 每個欄位都有給一開始的值（例如沒填是 -1），
 // 這樣忘了設定也不會拿到亂七八糟的數字。
@@ -32,7 +33,9 @@ struct Place {
     int closeMin[7] = {-1, -1, -1, -1, -1, -1, -1};  // 星期日～六幾點關門，公休是 -1
     int stayMin = 0;                // 建議待幾分鐘
     int ticket = 0;                 // 門票，免費是 0
-    int rating = 3;                 // 組員評分 1～5，還沒評就當 3
+    double rating = 3;              // 組員評分 1～5，可以有小數，還沒評就當 3
+    bool isSpot = true;             // 是景點。false 是只當起點、終點用的地點（origins.csv，例如臺中車站），
+                                    // 不推薦、不排進行程、不能當一定要去
 };
 
 // ---------------------------------------------------------------
@@ -46,6 +49,7 @@ struct TripRequest {
     int startMin = 0;               // 出發時間
     int endMin = 0;                 // 結束時間
     std::array<int, 7> interest = {};    // 每類興趣強度 0～3，全部 0 就是沒填
+    std::string mbti;               // 使用者的 MBTI，例如 "INFP"，沒填是空字串
     int budget = -1;                // 預算，沒填是 -1（不限）
     bool allowBus = true;           // 可以搭公車
     bool allowBike = true;          // 可以騎 YouBike（走路一律可以）
@@ -68,7 +72,10 @@ struct Settings {
     int lunchCost = 250;            // 一餐估 250 元（午餐晚餐都用這個）
     int transferBuffer = 3;         // 轉乘多留 3 分鐘
     int slotMin = 10;               // 記住車程時，出發時間往後對齊到 10 分鐘
-    double eta = 0.7;               // 打分數時興趣佔的比重
+    int ratingWeight = 10;          // 打分數：評分 × 10
+    int mbtiBonus = 25;             // 打分數：適合使用者的 MBTI 加 25
+    int interestWeight = 12;        // 打分數：景點每個類別的權重 × 12
+    int defaultInterest = 2;        // 完全沒勾興趣時，每一類的權重當 2
     int perStopPenalty = 0;         // 每多一站扣幾分，先不扣
     int candidateCount = 30;        // 候選景點取推薦前幾名
     int maxMustGo = 8;              // 每一輪新指定的一定要去最多幾個；D4 全部窮舉的上限也是它

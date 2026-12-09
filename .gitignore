@@ -12,6 +12,7 @@ data/raw/
 # 程式跑出來的網頁資料，每次都會重寫
 web/places.js
 web/trip_data.js
+web/routes.js
 
 # 步行時間快取，第一次跑會自己算出來
 data/cache/

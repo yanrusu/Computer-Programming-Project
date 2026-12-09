@@ -37,6 +37,8 @@ TEST_CASE("最近的路口") {
     CHECK(street.nearestNode(24.1417, 120.6829) == 4);   // 路口 4 旁邊
     CHECK(street.nearestNode(24.1400, 120.6875) == 2);   // 路口 2 旁邊
 
+    CHECK(street.nearestNode(24.2000, 120.7000) == -1);  // 離每個路口都好幾公里：在範圍外
+
     StreetRouter empty;                                  // 沒讀任何資料
     CHECK(empty.nearestNode(24.14, 120.68) == -1);
 }

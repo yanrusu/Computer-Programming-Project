@@ -8,6 +8,8 @@
 #include <sstream>      // stringstream：把一行字串切開
 using namespace std;    // .cpp 裡可以寫，後面就不用一直寫 std::
 
+const double MAX_SNAP_METERS = 500;   // 最近的路口超過這麼遠，就當作在街道資料的範圍外
+
 // 整個 StreetRouter 的想法（教學 10 第 2 節、教學 06 第 8 節）：
 // - 把街道想成一張圖：每個路口是一個點，每段路是一條邊，邊的長度是公尺。
 // - 站牌、景點的座標通常不剛好在路口上，所以先找「離它最近的路口」。
@@ -17,7 +19,7 @@ using namespace std;    // .cpp 裡可以寫，後面就不用一直寫 std::
 // 這個檔案自己用的小工具：把一行 CSV 用逗號切成好幾格。
 // 前面加 static：只有這個 .cpp 看得到，不會跟別的檔案的同名函式打架。
 static vector<string> splitComma(string line) {      // line 用傳值（複製一份），因為等一下要改它
-    if (!line.empty() && line.back() == '\r') {      // Windows 存的檔案，每行最後會多一個 '\r'
+    if (!line.empty() && line.back() == '\r') {      // 有些程式（例如試算表匯出）存的 CSV，每行最後會多一個 '\r'
         line.pop_back();                             // 把它去掉，不然最後一格會多一個看不見的字元
     }
     vector<string> cells;                            // 切好的每一格放這裡
@@ -92,6 +94,9 @@ int StreetRouter::nearestNode(double lat, double lon) const {
             best = i;                                // 最近的換成這個路口
             bestDist = d;                            // 記下它的距離
         }
+    }
+    if (best != -1 && bestDist > MAX_SNAP_METERS * MAX_SNAP_METERS) {   // 最近的路口也太遠（bestDist 是距離的平方）
+        return -1;                                   // 當作在範圍外，不要硬吸附到很遠的路上
     }
     return best;                                     // 一個路口都沒有的話還是 -1
 }

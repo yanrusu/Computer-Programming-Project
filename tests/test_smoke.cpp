@@ -32,6 +32,7 @@ TEST_CASE("沒填的欄位是 -1") {
     Place p;
     CHECK(p.openMin[0] == -1);     // 還沒填開放時間就當公休
     CHECK(p.rating == 3);          // 還沒評分就當 3 分
+    CHECK(p.isSpot == true);       // 預設是景點，origins.csv 的才是 false
 
     ItineraryStop stop;
     CHECK(stop.placeId == -1);

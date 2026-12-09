@@ -9,6 +9,7 @@
 // 它會用到：DataStore（查景點）、TravelOracle（看近不近）、Recommender（排序）、Planner（試排）。
 
 #include <set>
+#include <string>
 #include <vector>
 #include "data/data_store.h"
 #include "data/types.h"
@@ -44,4 +45,9 @@ private:
     TravelOracle& travel_;
     const Recommender& rec_;
     Planner& planner_;
+
+    // D5 用：這個建議套用之後，D4 排不排得下
+    bool works(const Suggestion& sug, const TripRequest& req, const Settings& s);
+    // 好幾個景點的名字用「、」接起來，建議的訊息用
+    std::string names(const std::vector<int>& ids) const;
 };

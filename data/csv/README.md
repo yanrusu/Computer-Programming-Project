@@ -9,4 +9,4 @@ python3 tools/fetch_tdx.py         # 需要最外層 .env 的 TDX 金鑰
 python3 tools/convert_transit.py
 ```
 
-`places.csv` 是手動整理的。
+`places.csv` 是 C 的 Google 試算表 `taichung_attractions` 直接匯出的（格式見 `docs/data_schema.md`）；`origins.csv` 是起點、終點用的車站，手動整理。

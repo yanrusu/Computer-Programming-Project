@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<!-- 手機網頁版：輸入、呼叫 C++（worker.js）、把結果交給 map.html 顯示。
+     這裡不做計算，規則都在 C++ 的 TripSession 裡。加新的字要兩種語言都寫。 -->
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Taichung Transit Planner</title>
+<script src="places.js"></script>
+<script src="names_en.js"></script>
+<style>
+  :root { --blue: #1f5fa8; --line: #d5dce4; --soft: #f4f6f8; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font-family: -apple-system, "Helvetica Neue", Roboto, Arial, "PingFang TC", "Noto Sans TC", sans-serif; color: #1c2733; background: #fff; }
+  button, select, input { font: inherit; color: inherit; }
+  button { cursor: pointer; touch-action: manipulation; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 18px; margin: 0; }
+  h2 { font-size: 18px; margin: 0 0 12px; }
+  .small { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 8px 12px; font-size: 14px; white-space: nowrap; }
+  .small:disabled { opacity: .4; }
+  .main { border: 0; background: var(--blue); color: #fff; border-radius: 8px; padding: 14px; font-size: 17px; font-weight: 600; width: 100%; }
+  .main:disabled { opacity: .55; }
+
+  #formPage { max-width: 560px; margin: 0 auto; padding: 16px 16px 130px; }
+  .field { margin: 0 0 20px; }
+  .label { display: block; font-size: 15px; font-weight: 600; margin: 0 0 8px; }
+  .hint { font-weight: 400; color: #5a6776; font-size: 14px; }
+  select, input[type=number], input[type=search] { width: 100%; font-size: 16px; padding: 11px 10px; border: 1px solid #aeb9c5; border-radius: 8px; background: #fff; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { border: 1px solid #aeb9c5; background: #fff; border-radius: 8px; padding: 10px 12px; font-size: 15px; }
+  .days .chip { padding: 11px 0; }
+  .chip[aria-pressed=true] { background: var(--blue); border-color: var(--blue); color: #fff; }
+  summary { font-size: 15px; font-weight: 600; padding: 10px 0; cursor: pointer; }
+  details .field:first-of-type { margin-top: 12px; }
+
+  #goBar { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid var(--line); padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
+  #goBar > div { max-width: 528px; margin: 0 auto; }
+  #status { font-size: 14px; color: #5a6776; min-height: 20px; margin: 0 0 6px; }
+  #status.bad { color: #a32020; }
+
+  #tripPage { display: flex; flex-direction: column; height: 100dvh; }
+  #tripPage iframe { flex: 1; border: 0; width: 100%; min-height: 0; }
+  .bar { display: flex; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .bar button { flex: 1; padding: 10px 4px; }
+  .bar .strong { background: var(--blue); border-color: var(--blue); color: #fff; }
+
+  dialog { border: 0; padding: 0; width: min(560px, 100vw); max-width: 100vw; max-height: 88dvh; margin: auto auto 0; border-radius: 14px 14px 0 0; }
+  dialog::backdrop { background: rgba(15, 30, 45, .45); }
+  dialog[open] { display: flex; flex-direction: column; }
+  .body { padding: 18px 16px 8px; overflow-y: auto; }
+  .foot { display: flex; gap: 8px; padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+  .foot .small { flex: 1; padding: 13px; font-size: 16px; }
+  .foot .main { flex: 2; padding: 13px; font-size: 16px; }
+  .row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 0; border-bottom: 1px solid #e8ecf0; font-size: 16px; }
+  .row input { width: 22px; height: 22px; flex: none; accent-color: var(--blue); }
+  .row .note { display: block; color: #5a6776; font-size: 13px; margin-top: 2px; }
+  .row.off { color: #8a94a0; }
+  .why { margin: 0 0 8px; font-size: 16px; }
+  #pickList { min-height: 45dvh; }
+  :focus-visible { outline: 3px solid #7fb0e6; outline-offset: 1px; }
+</style>
+</head>
+<body>
+
+<main id="formPage">
+  <header style="margin: -16px -16px 18px">
+    <h1 id="title"></h1>
+    <button class="small" id="langButton"></button>
+  </header>
+  <div class="field"><label class="label" for="start" data-t="start"></label><select id="start"></select></div>
+  <div class="field"><span class="label" data-t="day"></span><div class="days" id="days"></div></div>
+  <div class="two field">
+    <div><label class="label" for="from" data-t="from"></label><select id="from"></select></div>
+    <div><label class="label" for="to" data-t="to"></label><select id="to"></select></div>
+  </div>
+  <div class="field"><span class="label"><span data-t="interest"></span> <span class="hint" data-t="interestHint"></span></span><div class="chips" id="interests"></div></div>
+  <div class="field"><span class="label"><span data-t="must"></span> <span class="hint" data-t="mustHint"></span></span><div class="chips" id="must"></div></div>
+  <details>
+    <summary data-t="more"></summary>
+    <div class="field"><label class="label" for="mbti">MBTI</label><select id="mbti"></select></div>
+    <div class="field"><label class="label" for="end" data-t="end"></label><select id="end"></select></div>
+    <div class="field"><label class="label" for="budget" data-t="budget"></label><input type="number" id="budget" min="0" max="100000" step="100" inputmode="numeric"></div>
+    <div class="field"><span class="label" data-t="avoid"></span><div class="chips" id="avoid"></div></div>
+    <div class="field"><label class="label" for="pace" data-t="pace"></label><select id="pace"></select></div>
+    <div class="field"><label class="label" for="meal" data-t="meal"></label><select id="meal"></select></div>
+  </details>
+  <div id="goBar"><div>
+    <p id="status" role="status"></p>
+    <button class="main" id="go"></button>
+  </div></div>
+</main>
+
+<section id="tripPage" hidden>
+  <div class="bar">
+    <button class="small" id="back"></button>
+    <button class="small" id="undo"></button>
+    <button class="small strong" id="edit"></button>
+  </div>
+  <iframe id="map" title="Trip"></iframe>
+</section>
+
+<dialog id="pickDialog">
+  <div class="body">
+    <h2 data-t="pickTitle"></h2>
+    <input type="search" id="search">
+    <div id="pickList"></div>
+  </div>
+  <div class="foot"><button class="main" id="pickDone"></button></div>
+</dialog>
+
+<dialog id="editDialog">
+  <div class="body">
+    <h2 data-t="editTitle"></h2>
+    <div id="editList"></div>
+    <p><button class="small" id="addMore"></button></p>
+    <p id="editStatus" role="status"></p>
+  </div>
+  <div class="foot"><button class="small" id="editCancel"></button><button class="main" id="editRun"></button></div>
+</dialog>
+
+<dialog id="conflictDialog">
+  <div class="body"><h2 data-t="conflictTitle"></h2><div id="conflictBody"></div></div>
+  <div class="foot"><button class="small" id="conflictBack"></button><button class="main" id="conflictApply"></button></div>
+</dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+const CATS = {
+  zh: ["藝文建築", "美食夜市", "文創手作", "自然風景", "逛街購物", "單車活動", "慢活放鬆"],
+  en: ["Art & Architecture", "Local Food & Night Markets", "Creative & Craft Districts", "Nature & Sunsets", "Shopping", "Cycling & Activities", "Relaxation"]
+};
+const DAYS = { zh: ["日", "一", "二", "三", "四", "五", "六"], en: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] };
+const MBTI = ["INTJ", "INTP", "ENTJ", "ENTP", "INFJ", "INFP", "ENFJ", "ENFP", "ISTJ", "ISFJ", "ESTJ", "ESFJ", "ISTP", "ISFP", "ESTP", "ESFP"];
+const MAX_MUST = 8;   // 跟 Settings::maxMustGo 一樣，C++ 也會檢查
+
+const TEXT = {
+  title: ["台中大眾運輸行程規劃", "Taichung Transit Planner"], start: ["起點", "Start from"], day: ["星期幾", "Day"],
+  from: ["出發", "Depart"], to: ["結束", "End by"], interest: ["興趣", "Interests"], interestHint: ["可以不選", "optional"],
+  must: ["一定要去", "Must go"], mustHint: ["可以不選，最多 8 個", "optional, up to 8"], more: ["更多設定", "More settings"],
+  end: ["終點", "Finish at"], budget: ["預算（元，不填就是不限）", "Budget in NT$ (blank = no limit)"], avoid: ["不想搭的", "Avoid"],
+  pace: ["步調", "Pace"], meal: ["吃飯", "Meals"], pickTitle: ["選景點", "Choose places"], editTitle: ["修改行程", "Change the trip"],
+  conflictTitle: ["這樣排不下", "This doesn't fit"], go: ["開始排行程", "Plan my trip"], back: ["重新輸入", "Start over"],
+  undo: ["回上一輪", "Undo"], edit: ["修改行程", "Change trip"], pickDone: ["選好了", "Done"], addMore: ["＋ 加景點", "+ Add places"],
+  editCancel: ["取消", "Cancel"], editRun: ["重新排", "Re-plan"], conflictBack: ["返回修改", "Go back"], conflictApply: ["套用建議", "Apply"]
+};
+
+let zh = (navigator.language || "").startsWith("zh");
+const T = (zhText, enText) => zh ? zhText : enText;
+const nameOf = id => zh ? PLACES[id].name : NAMES_EN[PLACES[id].name] || PLACES[id].name;
+const spots = PLACES.filter(p => p.spot);
+
+// 使用者填的東西（下拉選單的值直接從畫面讀）
+const chosen = { day: new Date().getDay(), interest: Array(7).fill(0), must: new Set(), noBus: false, noBike: false };
+
+// 跟 C++ 講話
+const worker = new Worker("worker.js");
+const waiting = new Map();
+let nextId = 1, ready = false, failed = "", progress = 0, busy = false;
+window.currentTrip = null;   // map.html（iframe）從這裡拿行程
+
+worker.onmessage = event => {
+  const m = event.data;
+  if (m.progress !== undefined) progress = m.progress;
+  if (m.ready) ready = true;
+  if (m.failed) failed = m.failed;
+  if (m.id) {
+    const { done, fail } = waiting.get(m.id);
+    waiting.delete(m.id);
+    if (m.error) fail(new Error(m.error)); else done(m);
+  } else showStatus();
+};
+worker.onerror = event => { failed = event.message || "worker"; showStatus(); };
+function call(fn, ...args) {
+  return new Promise((done, fail) => {
+    waiting.set(nextId, { done, fail });
+    worker.postMessage({ id: nextId++, fn, args });
+  });
+}
+
+function showStatus(message) {
+  $("go").disabled = busy || !ready;
+  $("status").className = failed || message ? "bad" : "";
+  $("status").textContent =
+    failed === "old-browser" ? T("這個瀏覽器太舊，請更新後再試。", "This browser is too old. Please update it.")
+    : failed ? T("載入失敗，請重新整理網頁。", "Loading failed. Please reload the page.")
+    : message ? message
+    : busy ? T("排行程中……", "Planning…")
+    : ready ? ""
+    : progress < 1 ? T(`下載台中的公車和街道資料 ${Math.round(progress * 100)}%`, `Downloading Taichung bus and street data ${Math.round(progress * 100)}%`)
+    : T("建立交通路網……", "Building the transit network…");
+}
+
+// 畫面
+function option(value, text) { return new Option(text, value); }
+function fill(select, options) {
+  const old = select.value;
+  select.replaceChildren(...options);
+  if ([...select.options].some(o => o.value === old)) select.value = old;
+}
+function clock(min) {
+  const text = String(Math.floor(min / 60) % 24).padStart(2, "0") + ":" + String(min % 60).padStart(2, "0");
+  return min >= 1440 ? T("隔天 " + text, text + " (next day)") : text;
+}
+function placeOptions() {
+  const stations = document.createElement("optgroup"), others = document.createElement("optgroup");
+  stations.label = T("車站和常用地點", "Stations");
+  others.label = T("景點", "Attractions");
+  for (const p of PLACES) (p.spot ? others : stations).append(option(p.id, nameOf(p.id)));
+  return [stations, others];
+}
+function chip(text, on, click) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "chip";
+  b.textContent = text;
+  b.setAttribute("aria-pressed", on);
+  b.onclick = click;
+  return b;
+}
+function times(from, to) {
+  const list = [];
+  for (let t = from; t <= to; t += 30) list.push(option(t, clock(t)));
+  return list;
+}
+
+function showChips() {
+  const lang = zh ? "zh" : "en";
+  $("days").replaceChildren(...[1, 2, 3, 4, 5, 6, 0].map(d => chip(DAYS[lang][d], chosen.day === d, () => { chosen.day = d; showChips(); })));
+  $("interests").replaceChildren(...CATS[lang].map((c, k) => chip(c, chosen.interest[k] > 0, () => { chosen.interest[k] = chosen.interest[k] ? 0 : 2; showChips(); })));
+  $("avoid").replaceChildren(
+    chip(T("公車", "Bus"), chosen.noBus, () => { chosen.noBus = !chosen.noBus; showChips(); }),
+    chip("YouBike", chosen.noBike, () => { chosen.noBike = !chosen.noBike; showChips(); }));
+  const picked = [...chosen.must].map(id => {
+    const b = chip(nameOf(id) + " ✕", true, () => { chosen.must.delete(id); showChips(); });
+    b.setAttribute("aria-label", T("拿掉 ", "Remove ") + nameOf(id));
+    return b;
+  });
+  $("must").replaceChildren(...picked, chip(T("＋ 選景點", "+ Choose places"), false, async () => {
+    const ids = await pickPlaces(chosen.must, MAX_MUST, new Set());
+    chosen.must = ids;
+    showChips();
+  }));
+}
+
+function showAll() {
+  document.documentElement.lang = zh ? "zh-Hant" : "en";
+  document.title = T(...TEXT.title);
+  for (const el of document.querySelectorAll("[data-t]")) el.textContent = T(...TEXT[el.dataset.t]);
+  for (const id of ["title", "go", "back", "undo", "edit", "pickDone", "addMore", "editCancel", "editRun", "conflictBack", "conflictApply"]) $(id).textContent = T(...TEXT[id]);
+  $("langButton").textContent = T("English", "中文");
+  $("search").placeholder = T("用名稱找", "Search by name");
+  fill($("start"), placeOptions());
+  fill($("end"), [option(-1, T("結束在最後一站", "Finish at the last stop")), ...placeOptions()]);
+  fill($("from"), times(6 * 60, 22 * 60));
+  fill($("to"), times(8 * 60, 26 * 60));
+  fill($("mbti"), [option("", T("不填", "None")), ...MBTI.map(m => option(m, m))]);
+  fill($("pace"), [option(125, T("悠閒", "Relaxed")), option(100, T("普通", "Normal")), option(75, T("緊湊", "Fast"))]);
+  fill($("meal"), [option(1, T("排吃飯時間", "Include meal breaks")), option(0, T("不吃", "Skip meals"))]);
+  showChips();
+  showStatus();
+}
+
+// 選景點的視窗，回傳選好的編號。hide 裡的不列出來
+async function pickPlaces(already, limit, hide) {
+  const picked = new Set(already);
+  let closed = [];
+  try { if (ready) closed = (await call("ttp_closed", readForm())).result; } catch (error) { /* 查不到就都能選，C++ 排的時候會再檢查 */ }
+  const list = spots.filter(p => !hide.has(p.id)).sort((a, b) => b.rating - a.rating);
+  function show() {
+    const key = $("search").value.trim().toLowerCase().replaceAll("臺", "台");
+    $("pickList").replaceChildren(...list.filter(p => (p.name + " " + nameOf(p.id)).toLowerCase().replaceAll("臺", "台").includes(key)).map(p => {
+      const off = closed.includes(p.id) && !picked.has(p.id);
+      const row = document.createElement("label"), box = document.createElement("input"), text = document.createElement("span"), note = document.createElement("span");
+      row.className = off ? "row off" : "row";
+      box.type = "checkbox";
+      box.checked = picked.has(p.id);
+      box.disabled = off || (!box.checked && picked.size >= limit);
+      box.onchange = () => { if (box.checked) picked.add(p.id); else picked.delete(p.id); const top = $("pickDialog").querySelector(".body").scrollTop; show(); $("pickDialog").querySelector(".body").scrollTop = top; };
+      note.className = "note";
+      note.textContent = off ? T("這天去不了", "Not open at that time") : T(`評分 ${p.rating}・停留 ${p.stay} 分`, `Rating ${p.rating} · ${p.stay} min`);
+      text.append(nameOf(p.id), note);
+      row.append(box, text);
+      return row;
+    }));
+  }
+  $("search").value = "";
+  $("search").oninput = show;
+  show();
+  $("pickDialog").showModal();
+  await new Promise(done => $("pickDialog").addEventListener("close", done, { once: true }));
+  return picked;
+}
+$("pickDone").onclick = () => $("pickDialog").close();
+
+function readForm() {
+  const budget = $("budget").value.trim();
+  return Object.entries({
+    start: $("start").value, end: $("end").value, day: chosen.day, from: $("from").value, to: $("to").value,
+    interest: chosen.interest.join(","), mbti: $("mbti").value, budget: /^\d{1,6}$/.test(budget) ? budget : -1,
+    bus: chosen.noBus ? 0 : 1, bike: chosen.noBike ? 0 : 1, pace: $("pace").value, meal: $("meal").value, must: [...chosen.must].join(",")
+  }).map(([k, v]) => k + "=" + v).join("&");
+}
+
+// 衝突和建議，句子跟 apps/qt/language.cpp 的 conflictText、suggestionText 一樣
+const names = ids => ids.map(nameOf).join(T("、", ", "));
+function conflictText(c) {
+  const text = zh ? c.message : [`Not enough time: ${c.amount} more minutes needed`, "The opening hours of these places don't fit into one day",
+    `Over budget by NT$${c.amount}`, "No time left for meals with these must-go places"][c.type];
+  return c.type === 1 && c.places.length ? text + T("（", " (") + names(c.places) + T("）", ")") : text;
+}
+function suggestionText(s) {
+  return zh ? s.message : ["Don't add " + names(s.places), "Remove " + names(s.places), "Extend the end time to " + clock(s.end),
+    "Use the fast pace (stay time ×0.75)", "Ignore the budget", "Skip meal breaks"][s.action];
+}
+
+// 排不下：選一個建議，回傳第幾個；返回修改是 -1
+async function chooseSuggestion(r) {
+  const body = $("conflictBody");
+  body.replaceChildren(...r.conflicts.map(c => { const p = document.createElement("p"); p.className = "why"; p.textContent = conflictText(c); return p; }));
+  r.suggestions.forEach((s, i) => {
+    const row = document.createElement("label"), box = document.createElement("input");
+    row.className = "row";
+    box.type = "radio"; box.name = "suggestion"; box.value = i; box.checked = i === 0;
+    row.append(box, suggestionText(s));
+    body.append(row);
+  });
+  if (r.suggestions.length === 0) body.append(T("找不到可以直接套用的建議。", "No suggestion can be applied directly."));
+  $("conflictApply").hidden = r.suggestions.length === 0;
+  const dialog = $("conflictDialog");
+  let answer = -1;
+  $("conflictApply").onclick = () => { answer = Number(body.querySelector("input:checked").value); dialog.close(); };
+  $("conflictBack").onclick = () => dialog.close();
+  dialog.showModal();
+  await new Promise(done => dialog.addEventListener("close", done, { once: true }));
+  return answer;
+}
+
+// 排一次，排不下就問要不要套用建議。成功就換成新的行程，回傳 true
+async function plan(fn, ...args) {
+  if (busy) return false;
+  busy = true;
+  showStatus();
+  $("editRun").disabled = true;
+  let problem = "";
+  try {
+    let m = await call(fn, ...args);
+    while (!m.result.ok) {
+      const k = await chooseSuggestion(m.result);
+      if (k < 0) { await call("ttp_discard"); return false; }
+      m = await call("ttp_apply", k);
+    }
+    window.currentTrip = m.trip;
+    showTrip(m.result.round);
+    return true;
+  } catch (error) {
+    console.error(error);
+    problem = T("出了問題，請重新整理網頁再試。", "Something went wrong. Please reload the page.");
+    $("editStatus").textContent = problem;
+    return false;
+  } finally {
+    busy = false;
+    $("editRun").disabled = false;
+    showStatus(problem);
+  }
+}
+
+function showTrip(round) {
+  if (round) $("undo").disabled = round <= 1;
+  $("formPage").hidden = true;
+  $("tripPage").hidden = false;
+  // 換掉整個 iframe 的網頁，不要留在瀏覽紀錄裡（不然按返回會回到舊行程）
+  $("map").contentWindow.location.replace("map.html?app&lang=" + (zh ? "zh" : "en") + "&n=" + Date.now());
+}
+
+$("go").onclick = async () => {
+  if (Number($("to").value) <= Number($("from").value)) {
+    showStatus(T("結束時間要比出發時間晚。", "The end time must be after the start time."));
+    return;
+  }
+  if (await plan("ttp_start", readForm())) history.pushState("trip", "");   // 手機按返回會回到輸入畫面
+};
+$("back").onclick = () => history.back();
+window.onpopstate = () => {
+  for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  $("tripPage").hidden = true;
+  $("formPage").hidden = false;
+  window.scrollTo(0, 0);
+};
+$("undo").onclick = () => plan("ttp_undo");
+
+// 修改行程：取消打勾的拿掉，可以再加景點，然後重新排
+let added = new Set();
+function showEdit() {
+  const now = window.currentTrip.stops.filter(s => s.kind === "spot").map(s => s.place);
+  const row = (id, isNew) => {
+    const label = document.createElement("label"), box = document.createElement("input"), text = document.createElement("span");
+    label.className = "row";
+    box.type = "checkbox"; box.checked = !removed.has(id);
+    box.onchange = () => { if (isNew) { added.delete(id); showEdit(); } else if (box.checked) removed.delete(id); else removed.add(id); };
+    text.textContent = nameOf(id);
+    if (isNew) { const note = document.createElement("span"); note.className = "note"; note.textContent = T("新增的", "New"); text.append(note); }
+    label.append(box, text);
+    return label;
+  };
+  $("editList").replaceChildren(...now.map(id => row(id, false)), ...[...added].map(id => row(id, true)));
+}
+let removed = new Set();
+$("edit").onclick = () => {
+  added = new Set();
+  removed = new Set();
+  $("editStatus").textContent = T("取消打勾就會拿掉，有空檔時程式會補新的景點。", "Uncheck to remove. The program may fill the gap with new places.");
+  showEdit();
+  $("editDialog").showModal();
+};
+$("addMore").onclick = async () => {
+  const now = new Set(window.currentTrip.stops.filter(s => s.kind === "spot").map(s => s.place));
+  added = await pickPlaces(added, MAX_MUST, now);
+  showEdit();
+};
+$("editCancel").onclick = () => $("editDialog").close();
+$("editRun").onclick = async () => {
+  if (await plan("ttp_replan", [...removed].join(","), [...added].join(","))) $("editDialog").close();
+};
+
+$("langButton").onclick = () => { zh = !zh; showAll(); };
+
+showAll();
+$("start").value = PLACES.find(p => !p.spot).id;   // 臺中車站
+$("from").value = 600;
+$("to").value = 1200;
+$("pace").value = 100;
+</script>
+</body>
+</html>

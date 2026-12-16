@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Taichung Transit Planner</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Leaflet：畫地圖的函式庫，從網路上載，所以打開要有網路 -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<!-- MapLibre：畫底圖用的（地名可以選中文或英文） -->
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
+<!-- 程式（WebExporter）寫出來的資料。用 .js 是因為 file:// 讀不到 .json -->
+<script src="places.js"></script>
+<script src="trip_data.js"></script>
+<!-- 中文名稱 → 英文名稱，tools/make_names_en.py 產生的 -->
+<script src="names_en.js"></script>
+<!-- Qt 版選的語言，瀏覽器打開時用一樣的。沒有這個檔也沒關係 -->
+<script src="lang.js"></script>
+<style>
+  body { margin: 0; font-family: -apple-system, "Helvetica Neue", Arial, "PingFang TC", sans-serif; display: flex; height: 100vh; }
+  #side { width: min(420px, 45vw); overflow-y: auto; padding: 16px; box-sizing: border-box; border-right: 1px solid #ddd; }
+  #map { flex: 1; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  .warn { background: #fff4e5; border-left: 4px solid #f0a020; padding: 6px 10px; margin: 4px 0; font-size: 13px; }
+  .stop { padding: 8px 10px; margin: 6px 0; border-radius: 6px; background: #f4f6f8; cursor: pointer; }
+  .stop:hover { background: #e8eef5; }
+  .stop .time { color: #555; font-size: 13px; }
+  .stop .name { font-weight: bold; }
+  .num { display: inline-block; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%;
+         background: #1f5fa8; color: white; font-size: 12px; margin-right: 6px; }
+  .meal .num { background: #d9822b; }
+  .leg { margin: 0 0 0 20px; padding-left: 12px; border-left: 3px dotted #aaa; font-size: 13px; color: #333; }
+  .seg { margin: 3px 0; }
+  .walk { color: #666; } .bus { color: #1f5fa8; } .bike { color: #2a9d4a; }
+  .why { color: #8a5a00; font-size: 13px; margin-top: 2px; }
+  #summary { background: #e9f1fb; border-radius: 6px; padding: 8px 10px; margin: 0 0 8px; font-size: 14px; font-weight: bold; }
+  table { border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+  td { padding: 3px 10px 3px 0; }
+  .empty { color: #666; }
+  #langButton { float: right; font-size: 13px; padding: 3px 10px; cursor: pointer; }
+  body.embed #side { display: none; }   /* 嵌在 Qt 視窗裡時，行程表在視窗左邊，這裡不用再一份 */
+  /* 手機：地圖在上、行程表在下 */
+  @media (max-width: 700px) {
+    body { flex-direction: column; height: 100dvh; }
+    #map { order: 1; flex: 0 0 42%; }
+    #side { order: 2; flex: 1; width: 100%; border-right: 0; border-top: 1px solid #ddd; padding: 12px; }
+  }
+  body.embed #map { flex: 1; }   /* Qt 視窗縮小時也不要套手機版，地圖一樣佔滿 */
+  body.app #side h1, body.app #langButton { display: none; }   /* 放在手機網頁版裡，外面那一頁已經有標題和按鈕 */
+  /* Qt 視窗裡，景點說明框最下面的「＋ 加入」 */
+  .addBox { margin-top: 8px; }
+  .addBox a { display: inline-block; padding: 4px 12px; border-radius: 6px; background: #1f5fa8; color: #fff; text-decoration: none; font-weight: bold; }
+  .legend span { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin: 0 4px 0 8px; }
+  /* 地圖上站點的名稱 */
+  .stopLabel { padding: 1px 6px; font-size: 12px; font-weight: bold; color: #1f3f66; border: 0; box-shadow: 0 0 3px rgba(0,0,0,.4); }
+  .stopLabel::before { display: none; }
+  /* 地圖左下角的圖例 */
+  .lineLegend { background: rgba(255,255,255,.92); padding: 6px 10px; border-radius: 6px; font-size: 12px; line-height: 1.6; box-shadow: 0 0 3px rgba(0,0,0,.4); }
+  .lineLegend i { display: inline-block; width: 22px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 6px; }
+  .lineLegend .grid { display: grid; grid-template-columns: auto auto; column-gap: 14px; }
+  .lineLegend .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+  .lineLegend .title { font-weight: bold; margin-top: 4px; }
+  @media (max-width: 700px) {   /* 手機的地圖小，圖例只留一行線的說明；圓點的顏色寫在行程表最下面 */
+    body:not(.embed) .lineLegend { padding: 2px 8px; }
+    body:not(.embed) .lineLegend .grid { display: flex; }
+    body:not(.embed) .lineLegend .place { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="side"></div>
+<div id="map"></div>
+<script>
+// 語言：先看網址的 ?lang=zh 或 ?lang=en（左上角的按鈕會改它），沒有就看 lang.js，都沒有就用英文
+const params = new URLSearchParams(location.search);
+const zh = (params.get("lang") || (typeof LANG !== "undefined" ? LANG : "en")) === "zh";
+document.documentElement.lang = zh ? "zh-Hant" : "en";
+
+// 畫面上的字兩種語言寫在一起，照現在的語言選一個
+function T(zhText, enText) { return zh ? zhText : enText; }
+
+// 換成另一種語言，重新載入網頁
+function switchLang() {
+  params.set("lang", zh ? "en" : "zh");
+  location.search = params.toString();
+}
+
+document.title = T("台中大眾運輸行程規劃", "Taichung Transit Planner");
+
+// 7 類興趣的名稱和顏色，順序跟 types.h 一樣
+const CATS = zh
+  ? ["藝文建築", "美食夜市", "文創手作", "自然風景",
+     "逛街購物", "單車活動", "慢活放鬆"]
+  : ["Art & Architecture", "Local Food & Night Markets", "Creative & Craft Districts", "Nature & Sunsets",
+     "Shopping", "Cycling & Activities", "Relaxation"];
+// 短的類別名稱，「為什麼排這裡」用
+const SHORT_CATS = zh ? ["藝文", "美食", "文創", "自然", "購物", "單車", "慢活"]
+  : ["Art", "Food", "Creative", "Nature", "Shopping", "Cycling", "Relaxation"];
+// 地圖上的圓點只分三種顏色：看景點的第一個類別（編號順序跟 CATS 一樣）
+const DOTS = [
+  { color: "#7b4fbf", name: T("藝文、文創", "Art & Creative"), cats: [0, 2] },
+  { color: "#e4572e", name: T("美食、購物", "Food & Shopping"), cats: [1, 4] },
+  { color: "#2a9d4a", name: T("自然、活動", "Nature & Activities"), cats: [3, 5, 6] }
+];
+function dotColor(p) {
+  if (!p.spot) return "#222";   // 起點用的地點（車站）
+  return (DOTS.find(d => d.cats.includes(p.cats[0])) || DOTS[0]).color;
+}
+const DAYS = zh ? ["週日", "週一", "週二", "週三", "週四", "週五", "週六"] : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MODE = { walk: T("步行", "Walk"), bus: T("公車", "Bus"), bike: "YouBike" };
+
+const places = (typeof PLACES !== "undefined") ? PLACES : [];
+const trip = (typeof TRIP !== "undefined") ? TRIP : { stops: [], legs: [], warnings: [] };
+const namesEn = (typeof NAMES_EN !== "undefined") ? NAMES_EN : {};
+
+// 資料裡的名稱是中文，英文版換成英文。沒有對到的就顯示原本的中文
+function nameOf(name) { return zh ? name : namesEn[name] || name; }
+
+// 行程表裡的名稱。英文版滑鼠移上去看得到中文（對站牌用）
+function nameTag(name) { return zh ? name : `<span title="${name}">${nameOf(name)}</span>`; }
+
+// 程式（trip_session.cpp）給的提醒是中文，英文版換成英文。
+// 改了那邊的句子，這裡和 apps/qt/language.cpp 也要改
+function warningText(w) {
+  if (zh) return w;
+  const over = w.match(/^超過預算 (\d+) 元$/);
+  if (over) return `Over budget by NT$${over[1]}`;
+  if (w.startsWith("照實際班次算")) return "With actual departure times this trip no longer fits. Please adjust it.";
+  return {
+    "行程裡沒有景點": "There are no attractions in this trip.",
+    "沒有安排吃飯時間（你選了不吃）": "No meal breaks planned (as you chose).",
+    "有些公車沒有班表，班次是估計的，出發前請查公車動態":
+      "Some bus routes have no published timetable, so their times are estimates. Check live bus info before you go."
+  }[w] || w;
+}
+
+// 總結和景點下面那行「符合興趣」，Qt 版的在 apps/qt/language.cpp（summaryText、reasonText）
+function summaryText(sum) {
+  const parts = [T(`${sum.spots} 個景點`, `${sum.spots} place${sum.spots === 1 ? "" : "s"}`),
+    T(`${sum.end} 結束`, `ends ${sum.end}`), T(`交通共 ${sum.travel} 分鐘`, `${sum.travel} min travel`)];
+  return parts.join(T("・", " · "));
+}
+function reasonText(s) {
+  return T("符合興趣：", "Matches: ") + s.interests.map(k => SHORT_CATS[k]).join(T("、", ", "));
+}
+
+// Qt 版用 map.html?embed 打開：只顯示地圖，編號跟 Qt 左邊的行程清單一樣
+const embed = params.has("embed");
+if (embed) document.body.classList.add("embed");
+// 手機網頁版（apps/web/index.html）用 map.html?app 打開
+if (params.has("app")) document.body.classList.add("app");
+const narrow = window.innerWidth <= 700;   // 手機
+
+// 地圖
+// tolerance：點到景點旁邊 5 像素內也算點到（有行程時景點畫得很小）
+const map = L.map("map", { renderer: L.canvas({ tolerance: 5 }) }).setView([24.15, 120.67], 12);   // 台中市區
+addBaseMap();
+
+// 底圖：OpenFreeMap（資料是 OpenStreetMap，免金鑰），地名跟著語言換，英文版沒有英文名的不顯示。
+// 載不到的話改用 OpenStreetMap 自己的圖磚（地名是中文），地圖才不會空白
+async function addBaseMap() {
+  try {
+    const style = await (await fetch("https://tiles.openfreemap.org/styles/positron")).json();
+    for (const layer of style.layers) {
+      const text = layer.layout && layer.layout["text-field"];
+      if (!text) continue;
+      const isName = JSON.stringify(text).includes("name");
+      if (zh) {
+        if (isName) layer.layout["text-field"] = ["get", "name"];   // 台灣的地名本來就是中文
+      } else if (isName) {
+        layer.layout["text-field"] = ["coalesce", ["get", "name:en"], ["get", "name:latin"], ""];
+      } else {   // 路牌編號：中105 → 105、1乙 → 1B
+        const ref = ["to-string", ["get", "ref"]];
+        const before = word => ["slice", ref, 0, ["index-of", word, ref]];
+        layer.layout["text-field"] = ["case", ["in", "中", ref], ["slice", ref, 1],
+          ["in", "甲", ref], ["concat", before("甲"), "A"], ["in", "乙", ref], ["concat", before("乙"), "B"], ref];
+      }
+    }
+    L.maplibreGL({ style: style, attribution: "&copy; OpenFreeMap &copy; OpenMapTiles &copy; OpenStreetMap" }).addTo(map);
+  } catch (error) {
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19, attribution: "&copy; OpenStreetMap"
+    }).addTo(map);
+  }
+}
+
+// 景點一層：依第一個類別上色（三種顏色，看 DOTS）；起點用的地點（車站）是黑色
+const spotLayer = L.layerGroup();
+const spotMarkers = [];
+let hasTrip = trip.stops.length > 0;   // 地圖上現在有沒有畫行程
+
+// 有行程的時候，其他景點畫小、畫淡，才看得到重點
+function spotStyle(isSpot) {
+  return { radius: hasTrip ? 4 : isSpot ? 6 : 7, opacity: hasTrip ? 0.4 : 1, fillOpacity: hasTrip ? 0.3 : 0.8 };
+}
+
+// Qt 的開始畫面，景點的說明框最下面有「＋ 一定要去」。按了 Qt 會攔下 add/編號 這個網址
+// （main_window.cpp 的 MapPage），加好之後叫 showAddMessage 把結果寫回來
+function addLink(p) {
+  if (!embed || !p.spot) return "";
+  if (hasTrip) return "";   // 行程排好之後只能微調，不能加
+  return `<div class="addBox"><a href="add/${p.id}">${T("＋ 一定要去", "+ Must go")}</a></div>`;
+}
+function showAddMessage(text) {
+  const boxes = document.querySelectorAll(".addBox");   // 前一個說明框可能還在淡出，最後一個才是現在的
+  if (boxes.length > 0) boxes[boxes.length - 1].textContent = text;
+}
+
+for (const p of places) {
+  const color = dotColor(p);
+  const cats = p.cats.map(k => CATS[k]).join(T("、", ", "));
+  const hours = DAYS.map((d, i) => d + " " + (p.hours[i] === "00:00-24:00" ? T("24 小時", "24 hours") : p.hours[i] || T("公休", "Closed"))).join("<br>");
+  const spend = p.spend ? T(`預計花費 ${p.spend} 元`, `Est. cost NT$${p.spend}`) : T("免費", "Free");   // 入園費＋在裡面會花的，不含正餐
+  const info = p.spot
+    ? `<b>${nameOf(p.name)}</b><br>${cats}<br>${T(`評分 ${p.rating}、建議停留 ${p.stay} 分`, `Rating ${p.rating} · Stay ${p.stay} min`)} · ${spend}<br>${hours}`
+    : `<b>${nameOf(p.name)}</b><br>${T("起點、終點用", "Start / end point")}`;
+  const marker = L.circleMarker(p.pos, { color: color, fillColor: color, weight: 1, ...spotStyle(p.spot) })
+    .bindPopup(() => info + addLink(p)).addTo(spotLayer);
+  spotMarkers.push({ marker: marker, spot: p.spot });
+}
+spotLayer.addTo(map);
+
+// 行程一層：每段交通的線（走路灰色、公車藍色、YouBike 綠色）＋每站的編號
+const tripLayer = L.layerGroup();
+const lineStyle = {
+  walk: { color: "#666", weight: 2.5 },
+  bus: { color: "#1f5fa8", weight: 3 },
+  bike: { color: "#2a9d4a", weight: 3 }
+};
+for (const leg of trip.legs) {
+  for (const seg of leg.segments) {
+    if (seg.path.length >= 2) {
+      L.polyline(seg.path, lineStyle[seg.mode] || lineStyle.walk)
+        .bindTooltip(`${MODE[seg.mode] || seg.mode}${seg.mode === "bus" ? " " + nameOf(seg.line) : ""} ${seg.depart}–${seg.arrive}`).addTo(tripLayer);
+    }
+  }
+}
+const stopMarkers = [];
+let n = 0;
+trip.stops.forEach((s, i) => {
+  if (s.kind === "meal") { stopMarkers.push(null); return; }   // 吃飯在上一站附近，不另外標
+  const label = embed ? String(i + 1) : s.kind === "start" ? T("起", "S") : s.kind === "end" ? T("終", "E") : String(++n);
+  const icon = L.divIcon({
+    className: "", iconSize: [26, 26],
+    html: `<div style="width:26px;height:26px;line-height:26px;border-radius:50%;background:#1f5fa8;color:#fff;
+           text-align:center;font-size:13px;border:2px solid #fff;box-shadow:0 0 3px #000">${label}</div>`
+  });
+  const m = L.marker(s.pos, { icon: icon }).bindPopup(`<b>${nameOf(s.name)}</b><br>${s.arrive}${s.depart !== s.arrive ? "–" + s.depart : ""}`);
+  if (!trip.stops.slice(0, i).some(t => t.kind !== "meal" && t.place === s.place)) {   // 回到起點時名稱只寫一次
+    m.bindTooltip(nameOf(s.name), { permanent: true, direction: "right", offset: [10, 0], className: "stopLabel" });
+  }
+  m.addTo(tripLayer);
+  stopMarkers.push(m);
+});
+tripLayer.addTo(map);
+
+const layers = { [T("景點", "Attractions")]: spotLayer, [T("行程", "Trip")]: tripLayer };
+const layerControl = L.control.layers(null, layers, { collapsed: narrow }).addTo(map);
+
+// 有行程就把地圖移到行程的範圍
+const tripPoints = trip.stops.filter(s => s.kind !== "meal").map(s => s.pos);
+let fitted = false;
+function fitTrip() {   // 縮放到看得到整個行程。地圖藏起來時大小是 0，算不出來，等看得到了再做
+  const size = map.getSize();
+  if (fitted || tripPoints.length < 2 || size.x <= 80 || size.y <= 80) return;
+  fitted = true;
+  map.fitBounds(tripPoints, { padding: [40, 40], animate: false });
+}
+fitTrip();
+
+// 編號不要疊在一起（例如終點回到起點）：太近的兩個往兩邊推開，直到距離有 STOP_GAP 像素。
+// 每次縮放都從真正的位置重算，所以放大之後會回到原位；線不會動
+const STOP_GAP = 34;
+function spreadStops() {
+  const stops = [];
+  stopMarkers.forEach((m, i) => { if (m) stops.push({ marker: m, at: map.project(trip.stops[i].pos) }); });
+  for (let round = 0, moved = true; moved && round < 50; round++) {   // 推開一對可能又碰到別的，所以多做幾次
+    moved = false;
+    for (let i = 0; i < stops.length; i++) {
+      for (let j = i + 1; j < stops.length; j++) {
+        const a = stops[i].at, b = stops[j].at;
+        const d = a.distanceTo(b);
+        if (d >= STOP_GAP - 0.5) continue;
+        const way = d > 0.5 ? b.subtract(a).divideBy(d) : L.point(1, 0);   // 位置一樣就左右分開，編號小的在左邊
+        const push = way.multiplyBy((STOP_GAP - d) / 2);
+        stops[i].at = a.subtract(push);
+        stops[j].at = b.add(push);
+        moved = true;
+      }
+    }
+  }
+  for (const s of stops) s.marker.setLatLng(map.unproject(s.at));
+}
+
+// 站點名稱不要疊在一起：右、左、上、下輪流試，都會疊到就先不顯示（放大再出現）
+const LABEL_SIDES = { right: [10, 0], left: [-10, 0], top: [0, -10], bottom: [0, 10] };
+function placeLabels() {
+  const shown = stopMarkers.filter(m => m && m.getElement());
+  const used = shown.map(m => m.getElement().getBoundingClientRect());   // 編號的圈圈也不能蓋到
+  for (const m of shown) {
+    const tip = m.getTooltip();
+    if (!tip || !tip.getElement()) continue;
+    let ok = false;
+    for (const side in LABEL_SIDES) {
+      tip.options.direction = side;
+      tip.options.offset = LABEL_SIDES[side];
+      tip.update();
+      const a = tip.getElement().getBoundingClientRect();
+      if (!used.some(b => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)) {
+        used.push(a);
+        ok = true;
+        break;
+      }
+    }
+    tip.setOpacity(ok ? 1 : 0);
+  }
+}
+function arrangeStops() { spreadStops(); placeLabels(); }   // 先排編號，名稱再避開編號
+map.on("resize", fitTrip);
+map.on("zoomend resize overlayadd", arrangeStops);
+arrangeStops();
+
+// 左下角的圖例：圓點是哪一類景點，有行程時再加上線是什麼交通
+function legendHtml() {
+  const line = k => `<div><i style="border-color:${lineStyle[k].color}"></i>${MODE[k]}</div>`;
+  const dot = (color, name) => `<div class="place"><span class="dot" style="background:${color}"></span>${name}</div>`;
+  const station = dot("#222", T("車站", "Station"));
+  const top = hasTrip ? line("bus") + dot("#1f5fa8", T("行程的站", "Trip stop")) + line("bike") + station + line("walk") : station;
+  return `<div class="grid">${top}</div><div class="title place">${T("景點", "Attractions")}</div>
+          ${DOTS.map(d => dot(d.color, d.name)).join("")}`;
+}
+const legend = L.control({ position: "bottomleft" });
+legend.onAdd = () => {
+  const box = L.DomUtil.create("div", "lineLegend");
+  box.innerHTML = legendHtml();
+  return box;
+};
+legend.addTo(map);
+
+// Qt 版回到開始畫面時叫的：拿掉行程，換回全部景點
+function showOverview() {
+  if (!hasTrip) return;
+  hasTrip = false;
+  map.closePopup();
+  map.removeLayer(tripLayer);
+  layerControl.removeLayer(tripLayer);
+  legend.getContainer().innerHTML = legendHtml();
+  for (const s of spotMarkers) s.marker.setStyle(spotStyle(s.spot));
+  map.setView([24.15, 120.67], 12);
+}
+
+// 左邊的行程表
+const side = document.getElementById("side");
+let html = `<button id="langButton" onclick="switchLang()">${T("English", "中文")}</button><h1>${document.title}</h1>`;
+if (trip.summary && trip.summary.spots > 0) html += `<div id="summary">${summaryText(trip.summary)}</div>`;
+for (const w of trip.warnings) html += `<div class="warn">${warningText(w)}</div>`;
+
+if (trip.stops.length === 0) {
+  html += `<p class="empty">${T("還沒有排行程。地圖上是所有景點（顏色是類別）。",
+    "No trip planned yet. The map shows all attractions (colour = category).")}</p>`;
+} else {
+  n = 0;
+  trip.stops.forEach((s, i) => {
+    const label = s.kind === "start" ? T("起", "S") : s.kind === "end" ? T("終", "E") : s.kind === "meal" ? T("食", "M") : String(++n);
+    let time = s.kind === "start" ? T(`${s.depart} 出發`, `Depart ${s.depart}`)
+             : s.kind === "end" ? T(`${s.arrive} 到達`, `Arrive ${s.arrive}`) : `${s.start}–${s.depart}`;
+    if (s.kind === "spot" && s.start !== s.arrive) time += T(`（${s.arrive} 到，等開門）`, ` (arrive ${s.arrive}, wait for opening)`);
+    if (s.kind === "meal" && s.start !== s.arrive) time += T("（等到用餐時段）", " (wait for meal time)");
+    const meal = T(s.name, s.name === "晚餐" ? "Dinner" : "Lunch");
+    const name = s.kind === "meal" ? meal : nameTag(s.name);
+    html += `<div class="stop ${s.kind}" data-i="${i}"><span class="num">${label}</span>
+             <span class="name">${name}</span><div class="time">${time}</div>${s.interests && s.interests.length > 0 ? `<div class="why">${reasonText(s)}</div>` : ""}</div>`;
+    const leg = trip.legs[i];                       // 這一站到下一站的交通
+    if (leg && leg.segments.length > 0) {
+      html += `<div class="leg">`;
+      for (const seg of leg.segments) {
+        const mins = timeDiff(seg.depart, seg.arrive);
+        const fare = seg.mode === "bus" ? T(`，${seg.fare} 元`, `, NT$${seg.fare}`) : "";
+        const what = seg.mode === "bus" ? `${T("公車", "Bus")} ${nameTag(seg.line)}${T("：", ": ")}${nameTag(seg.from)} → ${nameTag(seg.to)}`
+                   : seg.mode === "bike" ? `YouBike${T("：", ": ")}${nameTag(seg.from)} → ${nameTag(seg.to)}`
+                   : T("步行到 ", "Walk to " + (seg.to.startsWith("YouBike") ? "YouBike station: " : "")) + nameTag(seg.to);
+        html += `<div class="seg ${seg.mode}">${seg.depart}–${seg.arrive}${T(`（${mins} 分${fare}）`, ` (${mins} min${fare}) `)}${what}</div>`;
+      }
+      html += `</div>`;
+    }
+  });
+  const total = trip.fareTotal + trip.spendTotal + trip.mealTotal;
+  const money = x => T(`${x} 元`, `NT$${x}`);
+  html += `<table><tr><td>${T("車資（一趟 15 元）", "Transport (NT$15 per ride)")}</td><td>${money(trip.fareTotal)}</td></tr>
+           <tr><td>${T("景點花費", "Attractions")}</td><td>${money(trip.spendTotal)}</td></tr>
+           <tr><td>${T("餐費", "Meals")}</td><td>${money(trip.mealTotal)}</td></tr>
+           <tr><td><b>${T("合計", "Total")}</b></td><td><b>${money(total)}</b></td></tr></table>`;
+}
+html += `<p class="legend">${T("景點顏色：", "Attraction colors: ")}` + DOTS.map(d => `<span style="background:${d.color}"></span>${d.name}`).join(" ") + `</p>`;
+side.innerHTML = html;
+
+// 地圖移到第 i 站並打開說明。點左邊的站會叫它，Qt 版也會叫它
+function focusStop(i) {
+  let k = i;
+  while (k >= 0 && !stopMarkers[k]) k--;            // 吃飯站：用上一站的標記
+  if (k >= 0) { map.setView(stopMarkers[k].getLatLng(), 15); stopMarkers[k].openPopup(); }
+}
+document.querySelectorAll(".stop").forEach(el => {
+  el.addEventListener("click", () => focusStop(Number(el.dataset.i)));
+});
+
+// "09:05"、"09:30" → 25（分鐘）
+function timeDiff(a, b) {
+  const t = x => Number(x.slice(0, 2)) * 60 + Number(x.slice(3));
+  let d = t(b) - t(a);
+  if (d < 0) d += 24 * 60;
+  return d;
+}
+</script>
+</body>
+</html>

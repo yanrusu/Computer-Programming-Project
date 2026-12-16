@@ -48,12 +48,11 @@
     #side { order: 2; flex: 1; width: 100%; border-right: 0; border-top: 1px solid #ddd; padding: 12px; }
   }
   body.embed #map { flex: 1; }   /* Qt 視窗縮小時也不要套手機版，地圖一樣佔滿 */
-  body.app #side h1, body.app #langButton { display: none; }   /* 放在手機網頁版裡，外面那一頁已經有標題和按鈕 */
   /* Qt 視窗裡，景點說明框最下面的「＋ 加入」 */
   .addBox { margin-top: 8px; }
   .addBox a { display: inline-block; padding: 4px 12px; border-radius: 6px; background: #1f5fa8; color: #fff; text-decoration: none; font-weight: bold; }
   .legend span { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin: 0 4px 0 8px; }
-  /* 地圖上站點的名稱 */
+  /* 滑鼠移到編號上時出現的站點名稱 */
   .stopLabel { padding: 1px 6px; font-size: 12px; font-weight: bold; color: #1f3f66; border: 0; box-shadow: 0 0 3px rgba(0,0,0,.4); }
   .stopLabel::before { display: none; }
   /* 地圖左下角的圖例 */
@@ -62,11 +61,11 @@
   .lineLegend .grid { display: grid; grid-template-columns: auto auto; column-gap: 14px; }
   .lineLegend .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
   .lineLegend .title { font-weight: bold; margin-top: 4px; }
-  @media (max-width: 700px) {   /* 手機的地圖小，圖例只留一行線的說明；圓點的顏色寫在行程表最下面 */
-    body:not(.embed) .lineLegend { padding: 2px 8px; }
-    body:not(.embed) .lineLegend .grid { display: flex; }
-    body:not(.embed) .lineLegend .place { display: none; }
-  }
+  /* 地圖很矮（手機）時，圖例縮成兩行：一行線、一行景點的顏色 */
+  .compact .lineLegend { padding: 2px 8px; font-size: 11px; }
+  .compact .lineLegend .title, .compact .lineLegend .grid .place { display: none; }
+  .compact .lineLegend .grid, .compact .lineLegend .dots { display: flex; gap: 10px; }
+  .compact .lineLegend i, .compact .lineLegend .dot { margin-right: 4px; }
 </style>
 </head>
 <body>
@@ -146,11 +145,9 @@ function reasonText(s) {
   return T("符合興趣：", "Matches: ") + s.interests.map(k => SHORT_CATS[k]).join(T("、", ", "));
 }
 
-// Qt 版用 map.html?embed 打開：只顯示地圖，編號跟 Qt 左邊的行程清單一樣
+// Qt 版和網頁版（apps/web/index.html）用 map.html?embed 打開：只顯示地圖，編號跟左邊的行程清單一樣
 const embed = params.has("embed");
 if (embed) document.body.classList.add("embed");
-// 手機網頁版（apps/web/index.html）用 map.html?app 打開
-if (params.has("app")) document.body.classList.add("app");
 const narrow = window.innerWidth <= 700;   // 手機
 
 // 地圖
@@ -196,8 +193,8 @@ function spotStyle(isSpot) {
   return { radius: hasTrip ? 4 : isSpot ? 6 : 7, opacity: hasTrip ? 0.4 : 1, fillOpacity: hasTrip ? 0.3 : 0.8 };
 }
 
-// Qt 的開始畫面，景點的說明框最下面有「＋ 一定要去」。按了 Qt 會攔下 add/編號 這個網址
-// （main_window.cpp 的 MapPage），加好之後叫 showAddMessage 把結果寫回來
+// 開始畫面時，景點的說明框最下面有「＋ 一定要去」，連結是 add/編號。按了外面會攔下來
+// （Qt 是 main_window.cpp 的 MapPage，網頁版是 index.html 的 showMap），加好之後叫 showAddMessage 把結果寫回來
 function addLink(p) {
   if (!embed || !p.spot) return "";
   if (hasTrip) return "";   // 行程排好之後只能微調，不能加
@@ -248,9 +245,7 @@ trip.stops.forEach((s, i) => {
            text-align:center;font-size:13px;border:2px solid #fff;box-shadow:0 0 3px #000">${label}</div>`
   });
   const m = L.marker(s.pos, { icon: icon }).bindPopup(`<b>${nameOf(s.name)}</b><br>${s.arrive}${s.depart !== s.arrive ? "–" + s.depart : ""}`);
-  if (!trip.stops.slice(0, i).some(t => t.kind !== "meal" && t.place === s.place)) {   // 回到起點時名稱只寫一次
-    m.bindTooltip(nameOf(s.name), { permanent: true, direction: "right", offset: [10, 0], className: "stopLabel" });
-  }
+  m.bindTooltip(nameOf(s.name), { direction: "right", offset: [10, 0], className: "stopLabel" });   // 名稱滑鼠移上去才出現，不佔地圖的位子
   m.addTo(tripLayer);
   stopMarkers.push(m);
 });
@@ -264,9 +259,10 @@ const tripPoints = trip.stops.filter(s => s.kind !== "meal").map(s => s.pos);
 let fitted = false;
 function fitTrip() {   // 縮放到看得到整個行程。地圖藏起來時大小是 0，算不出來，等看得到了再做
   const size = map.getSize();
-  if (fitted || tripPoints.length < 2 || size.x <= 80 || size.y <= 80) return;
+  if (fitted || tripPoints.length < 2 || size.x <= 250 || size.y <= 120) return;
   fitted = true;
-  map.fitBounds(tripPoints, { padding: [40, 40], animate: false });
+  const short = size.y < 450;   // 左下角有圖例，多留一點空間，才不會蓋到站。手機的圖例是扁的，留在下面
+  map.fitBounds(tripPoints, { paddingTopLeft: [short ? 40 : 200, 40], paddingBottomRight: [40, short ? 70 : 40], animate: false });
 }
 fitTrip();
 
@@ -294,33 +290,9 @@ function spreadStops() {
   for (const s of stops) s.marker.setLatLng(map.unproject(s.at));
 }
 
-// 站點名稱不要疊在一起：右、左、上、下輪流試，都會疊到就先不顯示（放大再出現）
-const LABEL_SIDES = { right: [10, 0], left: [-10, 0], top: [0, -10], bottom: [0, 10] };
-function placeLabels() {
-  const shown = stopMarkers.filter(m => m && m.getElement());
-  const used = shown.map(m => m.getElement().getBoundingClientRect());   // 編號的圈圈也不能蓋到
-  for (const m of shown) {
-    const tip = m.getTooltip();
-    if (!tip || !tip.getElement()) continue;
-    let ok = false;
-    for (const side in LABEL_SIDES) {
-      tip.options.direction = side;
-      tip.options.offset = LABEL_SIDES[side];
-      tip.update();
-      const a = tip.getElement().getBoundingClientRect();
-      if (!used.some(b => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)) {
-        used.push(a);
-        ok = true;
-        break;
-      }
-    }
-    tip.setOpacity(ok ? 1 : 0);
-  }
-}
-function arrangeStops() { spreadStops(); placeLabels(); }   // 先排編號，名稱再避開編號
 map.on("resize", fitTrip);
-map.on("zoomend resize overlayadd", arrangeStops);
-arrangeStops();
+map.on("zoomend resize overlayadd", spreadStops);
+spreadStops();
 
 // 左下角的圖例：圓點是哪一類景點，有行程時再加上線是什麼交通
 function legendHtml() {
@@ -328,9 +300,10 @@ function legendHtml() {
   const dot = (color, name) => `<div class="place"><span class="dot" style="background:${color}"></span>${name}</div>`;
   const station = dot("#222", T("車站", "Station"));
   const top = hasTrip ? line("bus") + dot("#1f5fa8", T("行程的站", "Trip stop")) + line("bike") + station + line("walk") : station;
-  return `<div class="grid">${top}</div><div class="title place">${T("景點", "Attractions")}</div>
-          ${DOTS.map(d => dot(d.color, d.name)).join("")}`;
+  return `<div class="grid">${top}</div><div class="title">${T("景點", "Attractions")}</div>
+          <div class="dots">${DOTS.map(d => dot(d.color, d.name)).join("")}</div>`;
 }
+if (map.getSize().y < 450) document.body.classList.add("compact");
 const legend = L.control({ position: "bottomleft" });
 legend.onAdd = () => {
   const box = L.DomUtil.create("div", "lineLegend");
